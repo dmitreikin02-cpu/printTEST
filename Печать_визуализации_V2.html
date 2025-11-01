@@ -1,0 +1,364 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Генератор PowerPoint</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        .column-item {
+            padding: 0.4rem 0.6rem;
+            background-color: white;
+            border: 1px solid #d1d5db;
+            border-radius: 0.4rem;
+            box-shadow: 0 1px 2px rgba(0,0,0,0.05);
+            cursor: move;
+            transition: all 0.2s;
+            user-select: none;
+            display: flex;
+            align-items: center;
+            gap: 0.4rem;
+            font-size: 0.875rem;
+        }
+        .column-item.dragging { opacity: 0.5; transform: scale(1.05); box-shadow: 0 8px 12px rgba(0,0,0,0.1); }
+        .column-item.drag-over { border: 2px solid #6366f1; background-color: #eef2ff; }
+        .column-item.enabled { background-color: #f0fdf4; border-color: #86efac; }
+        .column-item.disabled { background-color: #f3f4f6; border-color: #d1d5db; color: #6b7280; text-decoration: line-through; }
+        .upload-area { cursor: pointer; transition: all 0.3s; }
+        .upload-area:hover { background-color: #e9d5ff !important; }
+        .upload-area:nth-of-type(2):hover { background-color: #dbeafe !important; }
+    </style>
+</head>
+<body class="bg-gradient-to-br from-blue-50 to-indigo-100 min-h-screen py-6 px-4">
+    <div class="max-w-3xl mx-auto">
+        <div class="bg-white rounded-xl shadow-xl p-6">
+            <div class="text-center mb-6">
+                <h1 class="text-2xl font-bold text-indigo-900">Генератор PowerPoint</h1>
+                <p class="text-xs text-gray-600 mt-1"></p>
+            </div>
+
+            <!-- Заголовок -->
+            <div class="mb-4">
+                <label class="block text-xs font-semibold text-gray-700 mb-1.5">Заголовок слайдов</label>
+                <input type="text" id="slideTitle" value="БУКЛЕТ" class="w-full px-3 py-2 text-sm border border-gray-300 rounded-lg focus:border-indigo-500 focus:outline-none">
+            </div>
+
+            <!-- Шаблон -->
+            <div class="mb-4">
+                <label class="block text-xs font-semibold text-gray-700 mb-1.5">Шаблон пустого слайда</label>
+                <div class="border-2 border-dashed border-purple-300 rounded-lg p-4 text-center bg-purple-50 upload-area" onclick="document.getElementById('templateFile').click()">
+                    <input type="file" id="templateFile" accept=".pptx" class="hidden">
+                    <svg class="mx-auto h-8 w-8 text-purple-400 mb-2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2-2z"/>
+                    </svg>
+                    <p class="text-xs text-purple-600 font-medium">Выберите шаблон пустого слайда (.pptx)</p>
+                </div>
+                <p id="templateName" class="mt-1 text-xs text-gray-600 truncate"></p>
+            </div>
+
+            <!-- Excel -->
+            <div class="mb-4">
+                <label class="block text-xs font-semibold text-gray-700 mb-1.5">Файл с данными</label>
+                <div class="border-2 border-dashed border-indigo-300 rounded-lg p-4 text-center bg-indigo-50 upload-area" onclick="document.getElementById('excelFile').click()">
+                    <input type="file" id="excelFile" accept=".xlsx,.xls" class="hidden">
+                    <svg class="mx-auto h-8 w-8 text-indigo-400 mb-2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12"/>
+                    </svg>
+                    <p class="text-xs text-indigo-600 font-medium">Выберите файл Excel с данными для слайдов</p>
+                </div>
+                <p id="fileName" class="mt-1 text-xs text-gray-600 truncate"></p>
+            </div>
+
+            <!-- Предпросмотр -->
+            <div id="previewSection" class="mb-4 hidden">
+                <label class="block text-xs font-semibold text-gray-700 mb-1.5">
+                    Структура слайда (перетащите столбцы, чтобы изменить порядок)
+                </label>
+                <div class="bg-gray-50 rounded-lg p-3 border border-gray-200">
+                    <div id="columnHeaders" class="flex gap-2 mb-3 flex-wrap"></div>
+                    <div id="dataPreview" class="space-y-1.5 max-h-48 overflow-y-auto text-xs"></div>
+                </div>
+            </div>
+
+            <!-- Кнопка -->
+            <button id="generateBtn" disabled class="w-full bg-gradient-to-r from-indigo-600 to-purple-600 text-white font-bold py-3 px-4 rounded-lg hover:from-indigo-700 hover:to-purple-700 disabled:from-gray-400 disabled:to-gray-500 disabled:cursor-not-allowed transition-all duration-200 shadow-md text-sm">
+                <span id="btnText">Создать презентацию</span>
+                <span id="btnLoader" class="hidden">
+                    <svg class="inline w-4 h-4 mr-2 animate-spin" fill="none" viewBox="0 0 24 24">
+                        <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                        <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+                    </svg>
+                    Генерация...
+                </span>
+            </button>
+
+            <div id="message" class="mt-3 text-xs"></div>
+        </div>
+    </div>
+
+    <script>
+        let excelData = [], templateData = null, headers = [], columnOrder = [], enabledColumns = new Set(), quantityColIndex = -1, draggingItem = null;
+
+        document.getElementById('templateFile').addEventListener('change', handleTemplateUpload);
+        document.getElementById('excelFile').addEventListener('change', handleFileUpload);
+        document.getElementById('generateBtn').addEventListener('click', generatePresentation);
+
+        document.querySelectorAll('.upload-area').forEach((zone, i) => {
+            const id = i === 0 ? 'templateFile' : 'excelFile';
+            const color = i === 0 ? 'border-purple-600' : 'border-indigo-600';
+            zone.addEventListener('dragover', e => { e.preventDefault(); zone.classList.add(color); });
+            zone.addEventListener('dragleave', () => zone.classList.remove(color));
+            zone.addEventListener('drop', e => {
+                e.preventDefault(); zone.classList.remove(color);
+                const file = e.dataTransfer.files[0];
+                if (file) {
+                    document.getElementById(id).files = e.dataTransfer.files;
+                    (id === 'templateFile' ? handleTemplateUpload : handleFileUpload)({ target: { files: [file] } });
+                }
+            });
+        });
+
+        function handleTemplateUpload(e) {
+            const file = e.target.files[0];
+            if (!file || !file.name.endsWith('.pptx')) return showMessage('Только .pptx', 'error');
+            document.getElementById('templateName').textContent = `Шаблон: ${file.name}`;
+            const reader = new FileReader();
+            reader.onload = e => { templateData = e.target.result; showMessage('Шаблон загружен', 'success'); checkReady(); };
+            reader.readAsArrayBuffer(file);
+        }
+
+        function handleFileUpload(e) {
+            const file = e.target.files[0];
+            if (!file) return;
+            document.getElementById('fileName').textContent = file.name;
+            const reader = new FileReader();
+            reader.onload = function(e) {
+                try {
+                    const data = new Uint8Array(e.target.result);
+                    const workbook = XLSX.read(data, { type: 'array' });
+                    const sheet = workbook.Sheets[workbook.SheetNames[0]];
+                    const json = XLSX.utils.sheet_to_json(sheet, { header: 1 });
+                    if (json.length < 1) throw new Error("Пустой файл");
+
+                    headers = json[0].map(h => String(h || '').trim());
+                    quantityColIndex = headers.findIndex(h => ['количество', 'кол-во'].includes(h.toLowerCase()));
+
+                    excelData = json.slice(1)
+                        .filter(row => row.some(cell => cell != null && cell !== ''))
+                        .map(row => {
+                            const obj = {};
+                            headers.forEach((_, i) => obj[i] = String(row[i] || '').trim());
+                            const qty = quantityColIndex >= 0 ? parseInt(row[quantityColIndex]) || 1 : 1;
+                            return { ...obj, duplicate: qty };
+                        });
+
+                    columnOrder = headers.map((_, i) => i);
+                    enabledColumns = new Set(columnOrder);
+                    if (quantityColIndex >= 0) enabledColumns.delete(quantityColIndex);
+
+                    showPreview();
+                    showMessage(`Загружено ${excelData.length} строк`, 'success');
+                    checkReady();
+                } catch (err) {
+                    showMessage('Ошибка: ' + err.message, 'error');
+                }
+            };
+            reader.readAsArrayBuffer(file);
+        }
+
+        function showPreview() {
+            const container = document.getElementById('columnHeaders');
+            const preview = document.getElementById('dataPreview');
+            const section = document.getElementById('previewSection');
+
+            container.innerHTML = '';
+            columnOrder.forEach(colIdx => {
+                const header = headers[colIdx] || `Столбец ${colIdx + 1}`;
+                const isEnabled = enabledColumns.has(colIdx);
+                const isQty = colIdx === quantityColIndex;
+
+                const item = document.createElement('div');
+                item.className = `column-item ${isEnabled ? 'enabled' : 'disabled'}`;
+                item.draggable = true;
+                item.dataset.col = colIdx;
+
+                item.innerHTML = `
+                    <input type="checkbox" class="column-checkbox text-xs" data-col="${colIdx}" ${isEnabled ? 'checked' : ''} ${isQty ? 'disabled' : ''}>
+                    <span>${header}</span>
+                    ${isQty ? '<span class="text-xs text-purple-600 font-bold">(Кол-во)</span>' : ''}
+                `;
+
+                item.addEventListener('dragstart', e => { draggingItem = item; setTimeout(() => item.classList.add('dragging'), 0); });
+                item.addEventListener('dragend', () => { draggingItem = null; document.querySelectorAll('.column-item').forEach(i => i.classList.remove('dragging', 'drag-over')); });
+                item.addEventListener('dragover', e => e.preventDefault());
+                item.addEventListener('dragenter', e => { e.preventDefault(); if (draggingItem !== item) item.classList.add('drag-over'); });
+                item.addEventListener('dragleave', () => item.classList.remove('drag-over'));
+                item.addEventListener('drop', e => {
+                    e.preventDefault();
+                    if (draggingItem === item) return;
+                    const fromIdx = parseInt(draggingItem.dataset.col);
+                    const toIdx = parseInt(item.dataset.col);
+                    const fromPos = columnOrder.indexOf(fromIdx);
+                    const toPos = columnOrder.indexOf(toIdx);
+                    columnOrder.splice(fromPos, 1);
+                    columnOrder.splice(toPos, 0, fromIdx);
+                    showPreview();
+                });
+
+                const checkbox = item.querySelector('.column-checkbox');
+                if (!isQty) {
+                    checkbox.addEventListener('change', () => {
+                        if (checkbox.checked) enabledColumns.add(colIdx);
+                        else enabledColumns.delete(colIdx);
+                        showPreview();
+                    });
+                }
+
+                container.appendChild(item);
+            });
+
+            // "Кол-во" — справа
+            const headerRow = document.createElement('div');
+            headerRow.className = 'flex justify-end items-center mb-1';
+            const qtyLabel = document.createElement('div');
+            qtyLabel.className = 'text-xs font-semibold text-purple-700 text-right w-12 pr-2';
+            qtyLabel.textContent = 'Кол-во';
+            headerRow.appendChild(qtyLabel);
+            preview.appendChild(headerRow);
+
+            // Слайды
+            preview.innerHTML += excelData.map((row, i) => {
+                const text = columnOrder.filter(col => enabledColumns.has(col)).map(col => row[col]).filter(v => v).join(' ');
+                return `
+                    <div class="p-2 bg-white rounded border border-gray-200 flex justify-between items-center text-xs">
+                        <div class="truncate flex-1"><span class="font-medium">Слайд ${i+1}:</span> <span class="text-gray-600 ml-1">${text || '(пусто)'}</span></div>
+                        <input type="number" min="1" max="100" value="${row.duplicate}" 
+                               class="w-12 px-1 py-0.5 border rounded text-center text-xs duplicate-input ml-[-0.075rem]" 
+                               data-row="${i}">
+                    </div>
+                `;
+            }).join('');
+
+            section.classList.remove('hidden');
+        }
+
+        function checkReady() {
+            document.getElementById('generateBtn').disabled = !(templateData && excelData.length > 0);
+        }
+
+        async function generatePresentation() {
+            if (!templateData || !excelData.length) return;
+            document.getElementById('btnText').classList.add('hidden');
+            document.getElementById('btnLoader').classList.remove('hidden');
+            document.getElementById('generateBtn').disabled = true;
+            showMessage('Генерация...', 'info');
+
+            try {
+                const zip = await JSZip.loadAsync(templateData);
+                const presXml = await zip.file('ppt/presentation.xml').async('string');
+                const parser = new DOMParser();
+                const presDoc = parser.parseFromString(presXml, 'text/xml');
+                const slide1Xml = await zip.file('ppt/slides/slide1.xml').async('string');
+
+                let maxSlideNum = 1;
+                zip.folder('ppt/slides').forEach((p) => { const m = p.match(/^slide(\d+)\.xml$/); if (m) maxSlideNum = Math.max(maxSlideNum, parseInt(m[1])); });
+
+                let maxRid = 2;
+                const relsXml = await zip.file('ppt/_rels/presentation.xml.rels').async('string');
+                const relsDoc = parser.parseFromString(relsXml, 'text/xml');
+                relsDoc.querySelectorAll('Relationship').forEach(r => { const m = r.getAttribute('Id').match(/rId(\d+)/); if (m) maxRid = Math.max(maxRid, parseInt(m[1])); });
+
+                let totalSlides = 0;
+
+                for (let i = 0; i < excelData.length; i++) {
+                    const dup = parseInt(document.querySelector(`.duplicate-input[data-row="${i}"]`)?.value) || excelData[i].duplicate || 1;
+                    const text = columnOrder.filter(col => enabledColumns.has(col)).map(col => excelData[i][col]).filter(v => v).join(' ');
+                    const title = document.getElementById('slideTitle').value.trim() || 'БУКЛЕТ';
+
+                    for (let d = 0; d < dup; d++) {
+                        const slideNum = ++maxSlideNum;
+                        const doc = parser.parseFromString(slide1Xml, 'text/xml');
+                        const spTree = doc.querySelector('p\\:spTree, spTree');
+                        spTree.appendChild(doc.importNode(createTextShape(title, 914400, 1828800, 8229600, 1371600, 7200, true), true));
+                        spTree.appendChild(doc.importNode(createTextShape(text, 914400, 3657600, 8229600, 1828800, 7200, true), true));
+                        zip.file(`ppt/slides/slide${slideNum}.xml`, new XMLSerializer().serializeToString(doc));
+                        const rels1 = await zip.file('ppt/slides/_rels/slide1.xml.rels').async('string');
+                        zip.file(`ppt/slides/_rels/slide${slideNum}.xml.rels`, rels1);
+                        totalSlides++;
+                    }
+                }
+
+                const sldIdLst = presDoc.querySelector('p\\:sldIdLst, sldIdLst');
+                let maxId = 256;
+                presDoc.querySelectorAll('p\\:sldId, sldId').forEach(el => { const id = parseInt(el.getAttribute('id')); if (id > maxId) maxId = id; });
+                for (let i = 0; i < totalSlides; i++) {
+                    const sldId = presDoc.createElement('p:sldId');
+                    sldId.setAttribute('id', (maxId + i + 1).toString());
+                    sldId.setAttribute('r:id', `rId${maxRid + i + 1}`);
+                    sldIdLst.appendChild(sldId);
+                }
+                zip.file('ppt/presentation.xml', new XMLSerializer().serializeToString(presDoc));
+
+                const relationships = relsDoc.querySelector('Relationships');
+                for (let i = 0; i < totalSlides; i++) {
+                    const rel = relsDoc.createElement('Relationship');
+                    rel.setAttribute('Id', `rId${maxRid + i + 1}`);
+                    rel.setAttribute('Type', 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/slide');
+                    rel.setAttribute('Target', `slides/slide${maxSlideNum - totalSlides + i + 1}.xml`);
+                    relationships.appendChild(rel);
+                }
+                zip.file('ppt/_rels/presentation.xml.rels', new XMLSerializer().serializeToString(relsDoc));
+
+                const ctXml = await zip.file('[Content_Types].xml').async('string');
+                const ctDoc = parser.parseFromString(ctXml, 'text/xml');
+                const types = ctDoc.querySelector('Types');
+                for (let i = 0; i < totalSlides; i++) {
+                    const override = ctDoc.createElement('Override');
+                    override.setAttribute('PartName', `/ppt/slides/slide${maxSlideNum - totalSlides + i + 1}.xml`);
+                    override.setAttribute('ContentType', 'application/vnd.openxmlformats-officedocument.presentationml.slide+xml');
+                    types.appendChild(override);
+                }
+                zip.file('[Content_Types].xml', new XMLSerializer().serializeToString(ctDoc));
+
+                const blob = await zip.generateAsync({ type: 'blob' });
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                a.href = url; a.download = 'Презентация.pptx'; a.click();
+                URL.revokeObjectURL(url);
+
+                showMessage(`Готово! ${totalSlides} слайдов`, 'success');
+            } catch (err) {
+                showMessage('Ошибка: ' + err.message, 'error');
+            } finally {
+                document.getElementById('btnText').classList.remove('hidden');
+                document.getElementById('btnLoader').classList.add('hidden');
+                document.getElementById('generateBtn').disabled = false;
+            }
+        }
+
+        function createTextShape(text, x, y, w, h, size, bold) {
+            const xml = `<p:sp xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">
+                <p:nvSpPr><p:cNvPr id="${Date.now()}" name="Text"/><p:cNvSpPr txBox="1"/><p:nvPr/></p:nvSpPr>
+                <p:spPr><a:xfrm><a:off x="${x}" y="${y}"/><a:ext cx="${w}" cy="${h}"/></a:xfrm>
+                <a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:noFill/></p:spPr>
+                <p:txBody><a:bodyPr wrap="square"><a:spAutoFit/></a:bodyPr><a:lstStyle/>
+                <a:p><a:pPr algn="ctr"/><a:r><a:rPr lang="ru-RU" sz="${size}" ${bold?'b="1"':''}>
+                <a:solidFill><a:srgbClr val="000000"/></a:solidFill><a:latin typeface="Calibri"/></a:rPr>
+                <a:t>${escapeXml(text)}</a:t></a:r></a:p></p:txBody></p:sp>`;
+            return new DOMParser().parseFromString(xml, 'text/xml').documentElement;
+        }
+
+        function escapeXml(t) { return String(t).replace(/[&<>"']/g, r => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[r]); }
+
+        function showMessage(text, type) {
+            const msg = document.getElementById('message');
+            msg.className = `p-2 rounded border text-center ${type==='error'?'bg-red-100 text-red-700 border-red-300':type==='success'?'bg-green-100 text-green-700 border-green-300':'bg-blue-100 text-blue-700 border-blue-300'}`;
+            msg.textContent = text;
+            msg.classList.remove('hidden');
+            setTimeout(() => msg.classList.add('hidden'), 4000);
+        }
+    </script>
+</body>
+</html>
