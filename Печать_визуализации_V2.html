@@ -143,10 +143,10 @@
                     if (json.length < 1) throw new Error("Пустой файл");
 
                     headers = json[0].map(h => String(h || '').trim());
-                    quantityColIndex = headers.findIndex(h => ['количество', 'кол-во'].includes(h.toLowerCase()));
+                    quantityColIndex = headers.findIndex(h => h && ['количество', 'кол-во'].includes(h.toLowerCase()));
 
                     excelData = json.slice(1)
-                        .filter(row => row.some(cell => cell != null && cell !== ''))
+                        .filter(row => row && row.some(cell => cell != null && cell !== ''))
                         .map(row => {
                             const obj = {};
                             headers.forEach((_, i) => obj[i] = String(row[i] || '').trim());
@@ -229,8 +229,9 @@
             preview.appendChild(headerRow);
 
             // Слайды
+            const enabledCols = columnOrder.filter(col => enabledColumns.has(col));
             preview.innerHTML += excelData.map((row, i) => {
-                const text = columnOrder.filter(col => enabledColumns.has(col)).map(col => row[col]).filter(v => v).join(' ');
+                const text = enabledCols.map(col => row[col]).filter(v => v).join(' ');
                 return `
                     <div class="p-2 bg-white rounded border border-gray-200 flex justify-between items-center text-xs">
                         <div class="truncate flex-1"><span class="font-medium">Слайд ${i+1}:</span> <span class="text-gray-600 ml-1">${text || '(пусто)'}</span></div>
@@ -272,10 +273,11 @@
 
                 let totalSlides = 0;
 
+                const title = document.getElementById('slideTitle').value.trim() || 'БУКЛЕТ';
+                const enabledCols = columnOrder.filter(col => enabledColumns.has(col));
                 for (let i = 0; i < excelData.length; i++) {
                     const dup = parseInt(document.querySelector(`.duplicate-input[data-row="${i}"]`)?.value) || excelData[i].duplicate || 1;
-                    const text = columnOrder.filter(col => enabledColumns.has(col)).map(col => excelData[i][col]).filter(v => v).join(' ');
-                    const title = document.getElementById('slideTitle').value.trim() || 'БУКЛЕТ';
+                    const text = enabledCols.map(col => excelData[i][col]).filter(v => v).join(' ');
 
                     for (let d = 0; d < dup; d++) {
                         const slideNum = ++maxSlideNum;
